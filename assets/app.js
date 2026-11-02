@@ -523,6 +523,40 @@ window.JT = (function () {
     var pct = Math.round(r.ratio * 100), cls = pct >= 70 ? " good" : pct >= 55 ? "" : " warn";
     return '<span class="chip' + cls + '" title="' + r.area + '㎡ 기준 · 전세 ' + fmtEok(r.jeonse) + ' ÷ 매매 ' + fmtEok(r.sale) + '">전세가율 ' + pct + '%</span>';
   }
+  // ---------- 단지 분류 (아파트/주상복합/오피스텔) ----------
+  // 공공데이터에 구분이 없어 세 겹으로 본다: ① 둘이 고친 값(kinds 저장소, 공유) ② data/mixed.json(손으로 확인) ③ 추정 규칙(이름·동수·세대수·거래 평형)
+  var kinds = makeStore("imjang.kinds.v1"); // { id: "<code>|<dongKey>|<jibun>", kind, name, updatedAt }
+  var MIXED = {}, mixedP = null;
+  function loadMixed() { if (!mixedP) mixedP = loadJson("data/mixed.json").then(function (x) { MIXED = x || {}; return MIXED; }).catch(function () { return MIXED; }); return mixedP; }
+  function kindKey(code, p) { return code + "|" + p[0] + "|" + p[1]; }
+  // 반환: { kind: "아파트"|"주상복합"|"오피스텔", src: "고침"|"확인"|"추정"|"" }
+  function kindOf(code, p, units, bld, year) {
+    var key = kindKey(code, p), o = kinds.get(key);
+    if (o && o.kind) return { kind: o.kind, src: "고침" };
+    var mx = MIXED[key];
+    if (mx) return { kind: mx[2] || "주상복합", src: "확인" };
+    var areas = p[4].map(function (a) { return a[0]; }), maxArea = Math.max.apply(null, areas);
+    // 오피스텔·도시형생활주택 추정: 이름에 오피스텔, 또는 거래된 평형이 전부 30㎡ 미만, 또는 1~2개 동 100세대 이상(2000년 이후)인데 거래된 평형이 전부 60㎡ 미만
+    if (/오피스텔/.test(p[2]) || maxArea < 30 || (bld != null && bld <= 2 && units != null && units >= 100 && year >= 2000 && maxArea < 60)) return { kind: "오피스텔", src: "추정" };
+    if (/주상복합|주상/.test(p[2]) || (bld != null && bld <= 2 && units != null && units >= 150 && year >= 2000)) return { kind: "주상복합", src: "추정" };
+    return { kind: "아파트", src: "" };
+  }
+  function kindChip(k) {
+    if (!k || k.kind === "아파트") return "";
+    return '<span class="chip warn" title="' + (k.src === "고침" ? "두 분이 고친 분류" : k.src === "확인" ? "지도에서 확인한 분류" : "이름·동수·세대수로 추정") + '">' + esc(k.kind) + (k.src === "추정" ? " 추정" : "") + '</span>';
+  }
+  function kindFixHtml(code, p, units, bld, year) {
+    var key = kindKey(code, p), k = kindOf(code, p, units, bld, year), o = kinds.get(key);
+    var opts = ["아파트", "주상복합", "오피스텔"].map(function (v) { return '<option value="' + v + '"' + (o && o.kind === v ? " selected" : "") + '>' + v + '</option>'; }).join("");
+    return '<div class="kind-fix"><label>분류 <select data-kindfix="' + esc(key) + '" data-name="' + esc(p[2]) + '"><option value=""' + (o ? "" : " selected") + '>자료대로 (' + esc(k.kind) + (k.src === "추정" ? " 추정" : "") + ')</option>' + opts + '</select></label><span class="small muted">네이버 지도와 다르면 여기서 고치세요. 로그인돼 있으면 두 사람 모두에게 적용되고, 주상복합·오피스텔은 "주상복합 제외"에서 빠집니다.</span></div>';
+  }
+  document.addEventListener("change", function (e) {
+    var s = e.target.closest && e.target.closest("select[data-kindfix]"); if (!s) return;
+    var key = s.dataset.kindfix;
+    if (!s.value) { kinds.remove(key); return; }
+    kinds.save({ id: key, kind: s.value, name: s.dataset.name || "", updatedAt: Date.now() });
+  });
+
   // ---------- 급지 (구·시별 전용 평당가 순위, data/grade.json, scripts/build_grade.py) ----------
   var GRADE = null, gradeP = null;
   function loadGrade() { if (!gradeP) gradeP = loadJson("data/grade.json").then(function (g) { GRADE = g; return g; }).catch(function () { GRADE = { sgg: {}, dong: {}, count: 0 }; return GRADE; }); return gradeP; }
@@ -616,6 +650,7 @@ window.JT = (function () {
       (cm ? '<div class="chips">' + cm + '</div>' : "") +
       table +
       (tips.length ? '<ul class="tips">' + tips.map(function (t) { return "<li>" + esc(t) + "</li>"; }).join("") + '</ul>' : "") +
+      (opts.code ? kindFixHtml(opts.code, p, units, bld, year) : "") +
       '<div class="actions">' + links + '</div>' +
       '<p class="small muted">매매·전세: 국토교통부 실거래가(최근 1년, 평형별 중앙값, 전세는 신규 계약 우선). 역·학교: 카카오 장소 검색 직선거리. 해석은 일반적인 기준이며 단지마다 사정이 다릅니다.</p>' +
       '</div>';
@@ -623,7 +658,7 @@ window.JT = (function () {
   // 한 단지의 상세를 비동기로 만든다 (후보 찾기 밖, 예: 지도 핀에서)
   function detailFor(code, dongKey, jibun, name, opts) {
     if (PRICE_AVAILABLE.indexOf(code) < 0) return Promise.resolve(null);
-    return Promise.all([loadPrice(code), loadApt(code), loadJeonse(code).catch(function () { return []; }), loadGrade()]).then(function (res) {
+    return Promise.all([loadPrice(code), loadApt(code), loadJeonse(code).catch(function () { return []; }), loadGrade(), loadMixed()]).then(function (res) {
       var p = priceMatch(res[0], dongKey, jibun, name); if (!p) return null;
       opts = opts || {}; if (!opts.code) opts.code = code;
       var am = aptMatch(res[1], { code: code, dongKey: dongKey, jibun: jibun, loose: false }, name), apt = am.exact || am.list[0] || null;
@@ -727,7 +762,7 @@ window.JT = (function () {
         // 허용 여부는 데이터베이스 규칙이 결정한다 (이메일 목록은 Firebase 안에만 있음). 읽기가 거부되면 허용되지 않은 계정.
         SYNC.status = "connecting"; emitSync();
         SYNC.privRef = SYNC.db.ref("users/" + user.uid + "/private");
-        Promise.all([bindStore(candidates, "couple/candidates"), bindStore(visits, "couple/visits"), pullPrivate()]).then(function () {
+        Promise.all([bindStore(candidates, "couple/candidates"), bindStore(visits, "couple/visits"), bindStore(kinds, "couple/kinds"), pullPrivate()]).then(function () {
           if (SYNC.status !== "reloading") { SYNC.status = "on"; emitSync(); }
           SYNC.db.ref(".info/connected").on("value", function (s) { SYNC.connected = !!s.val(); emitSync(); });
           SYNC.allowed = true;
@@ -795,6 +830,6 @@ window.JT = (function () {
     budget: budget, loanFor: loanFor, costsFor: costsFor, acquisitionTax: acquisitionTax, brokerFee: brokerFee, monthlyPayment: monthlyPayment, policyEligibility: policyEligibility, regionOf: regionOf, annuityFactor: annuityFactor,
     expandDongKey: expandDongKey, getKakaoKey: getKakaoKey, loadKakao: loadKakao, placeSearch: placeSearch,
     getCommute: getCommute, setCommute: setCommute, commutePeople: commutePeople, commuteFor: commuteFor, commuteChips: commuteChips, commuteMinutes: commuteMinutes, haversineKm: haversineKm, kakaoRouteUrl: kakaoRouteUrl, renderCommuteSetup: renderCommuteSetup, nearestStop: nearestStop, isShuttle: isShuttle, termify: termify,
-    loadJeonse: loadJeonse, nearChips: nearChips, mainRatio: mainRatio, ratioChip: ratioChip, detailHtml: detailHtml, detailFor: detailFor, walkMin: walkMin, scoreRow: scoreRow, scoreHtml: scoreHtml, loadGrade: loadGrade, gradeOf: gradeOf, gradeChips: gradeChips, ppyOf: ppyOf,
+    loadJeonse: loadJeonse, nearChips: nearChips, mainRatio: mainRatio, ratioChip: ratioChip, detailHtml: detailHtml, detailFor: detailFor, walkMin: walkMin, scoreRow: scoreRow, scoreHtml: scoreHtml, loadGrade: loadGrade, gradeOf: gradeOf, gradeChips: gradeChips, ppyOf: ppyOf, kinds: kinds, loadMixed: loadMixed, kindOf: kindOf, kindChip: kindChip,
     SYNC: SYNC, onSync: onSync, authInit: authInit, signIn: signIn, signOut: signOut, isAllowed: isAllowed };
 })();

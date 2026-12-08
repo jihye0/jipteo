@@ -33,7 +33,7 @@
 
 ## 갱신
 
-`.github/workflows/update-data.yml`이 매월 2일 06:00(KST)에 `scripts/update_data.py`를 돌려 공공데이터포털 실거래가 API(아파트 매매·전월세, 서울·경기·인천 79개 시군구)로 최근 2개월을 다시 받아 `data/history/`에 쌓고 `price-*.json`·`jeonse-*.json`을 최근 12개월로 다시 만들고, 끝에 `scripts/build_grade.py`로 `grade.json`(급지)을 다시 계산한다. 저장소 Secrets의 `DATA_GO_KR_KEY`를 쓴다. 손으로 돌리려면 Actions 탭에서 workflow_dispatch(개월 수 입력). 좌표·역·학교·정비사업은 기존 행에서 보존되고, 새로 생긴 단지는 `tools/geocode.html`·`tools/near.html`로 채운다.
+`.github/workflows/update-data.yml`이 매월 2일 06:00(KST)에 `scripts/update_data.py`를 돌려 공공데이터포털 실거래가 API(아파트 매매·전월세, 서울·경기·인천 79개 시군구)로 최근 3개월(실거래 신고 기한이 계약 후 30일이라, 매달 2일에 지지난달까지 다시 받아야 지난달 거래가 다 채워짐)을 다시 받아 `data/history/`에 쌓고 `price-*.json`·`jeonse-*.json`을 최근 12개월로 다시 만들고, 끝에 `scripts/build_grade.py`로 `grade.json`(급지)을 다시 계산한다. 저장소 Secrets의 `DATA_GO_KR_KEY`를 쓴다. 손으로 돌리려면 Actions 탭에서 workflow_dispatch(개월 수 입력). 좌표·역·학교·정비사업은 기존 행에서 보존되고, 새로 생긴 단지는 `tools/geocode.html`·`tools/near.html`로 채운다.
 
 
 실거래 요약을 다시 만들려면 실거래가 공개시스템에서 시도별 CSV(분기 단위)를 받아 같은 형식으로 집계하고, `tools/geocode.html`로 좌표를 다시 붙입니다. 출퇴근 시간은 직선거리로 어림한 값(약 12분 + 3.4분/km)이며 정확한 값은 칩의 카카오맵 길찾기 링크로 확인합니다. 규정 수치는 `assets/app.js`의 `JT.P`와 `policy.html`을 함께 고칩니다.

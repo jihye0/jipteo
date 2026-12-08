@@ -4,7 +4,8 @@
 - data/meta.json : 갱신 시각·기간
 을 다시 만든다. 기존 price 행의 좌표·역·학교·정비사업(index 5~7)은 그대로 보존한다.
 
-usage: DATA_GO_KR_KEY=... python scripts/update_data.py --months 2
+usage: DATA_GO_KR_KEY=... python scripts/update_data.py --months 3
+       (실거래는 계약 후 30일 안에 신고되므로, 매달 2일에 지지난달까지 3개월을 다시 받아야 지난 달 거래가 다 채워진다)
        (처음 한 번은 --months 13 으로 1년치를 채운다)
 """
 import argparse, datetime, io, json, os, re, statistics, sys, time, urllib.parse, urllib.request
@@ -89,7 +90,7 @@ def months_back(n):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--months", type=int, default=2, help="이번에 다시 받을 최근 개월 수")
+    ap.add_argument("--months", type=int, default=3, help="이번에 다시 받을 최근 개월 수")
     ap.add_argument("--sido", default="", help="한 시도만 (테스트용)")
     ap.add_argument("--sgg", default="", help="쉼표로 나눈 시군구 이름만 (예: 화성동탄구,검단구)")
     args = ap.parse_args()
